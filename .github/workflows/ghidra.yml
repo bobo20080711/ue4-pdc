@@ -1,0 +1,43 @@
+name: UE4 Ghidra Decompile
+'on':
+  workflow_dispatch:
+    inputs:
+      batch_start:
+        description: 'Function index start'
+        required: true
+        default: '0'
+      batch_count:
+        description: 'How many functions'
+        required: true
+        default: '200'
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get UE4.so
+        run: curl -sL -o UE4.so https://github.com/bobo20080711/ue4-pdc/releases/download/v1/UE4.so && ls -lh UE4.so
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download Ghidra
+        run: |
+          curl -sL -o ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
+          unzip -q ghidra.zip
+          echo "GHIDRA=$PWD/ghidra_12.2_PUBLIC" >> $GITHUB_ENV
+      - name: Import and analyze
+        run: |
+          mkdir -p ghidra_proj ghidra_scripts
+          cp scripts/BatchDecompile.java ghidra_scripts/
+          timeout 900 $GHIDRA/support/analyzeHeadless ghidra_proj UE4 \
+            -import UE4.so -scriptPath ghidra_scripts \
+            -postScript BatchDecompile.java \
+            "${{ github.event.inputs.batch_start }} ${{ github.event.inputs.batch_count }} out_${{ github.event.inputs.batch_start }}.c" \
+            -deleteProject 2>&1 | tail -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghidra-pdc-${{ github.event.inputs.batch_start }}
+          path: out_*.c
+          retention-days: 90
