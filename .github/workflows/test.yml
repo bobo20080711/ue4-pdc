@@ -4,4 +4,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "HOST_OK $(uname -m) $(nproc) cores $(free -h | grep Mem | awk '{print $2}') ram"
+      - run: |
+          echo "HOST $(uname -m) $(nproc) cores"
+          free -h | grep Mem
+          df -h / | tail -1
+          sudo apt-get update -qq && sudo apt-get install -y -qq radare2 2>&1 | tail -2
+          r2 -v | head -1
