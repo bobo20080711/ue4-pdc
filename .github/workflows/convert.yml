@@ -1,5 +1,5 @@
 name: UE4 Batch PDC
-on:
+'on':
   workflow_dispatch:
     inputs:
       batch_start:
