@@ -1,0 +1,7 @@
+name: Test Runner
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "HOST_OK $(uname -m) $(nproc) cores $(free -h | grep Mem | awk '{print $2}') ram"
