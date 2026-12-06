@@ -3,69 +3,36 @@ on:
   workflow_dispatch:
     inputs:
       batch_start:
-        description: 'First batch index (0-based, 500 funcs each)'
+        description: 'First batch index'
         required: true
         default: '0'
       batch_count:
-        description: 'How many batches to run this time'
+        description: 'Batch count'
         required: true
-        default: '100'
-
+        default: '10'
 jobs:
   convert:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
     steps:
-      - name: Download UE4.so from Release
-        run: |
-          curl -sL -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -o UE4.so \
-            https://github.com/bobo20080711/ue4-pdc/releases/download/v1/UE4.so
-          ls -lh UE4.so
+      - uses: actions/checkout@v4
+      - name: Get UE4.so
+        run: curl -sL -o UE4.so https://github.com/bobo20080711/ue4-pdc/releases/download/v1/UE4.so && ls -lh UE4.so
       - name: Install radare2
         run: sudo apt-get update -qq && sudo apt-get install -y -qq radare2 && r2 -v | head -1
-      - name: Generate function prologue scripts
-        run: |
-          cat > genall.c <<'CEOF'
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <fcntl.h>
-#include <unistd.h>
-int main(int argc,char**argv){
-  int fd=open(argv[1],O_RDONLY); off_t off=0x7fc9e60; size_t size=0x13febfa8;
-  unsigned char*buf=malloc(size);
-  if(pread(fd,buf,size,off)!=(ssize_t)size)return 4;
-  int per=500,batch=0,inb=0; FILE*f=NULL; char path[128];
-  for(size_t i=0;i+4<=size;i+=4){
-    uint32_t w=*(uint32_t*)(buf+i);
-    if((w&0xffc003ff)==0xa90003fd){
-      if(!f||inb>=per){ if(f)fclose(f); snprintf(path,sizeof(path),"batch_%04d.r2",batch++); f=fopen(path,"w"); inb=0; fprintf(f,"e scr.color=0\n"); }
-      uint64_t a=off+i; fprintf(f,"s 0x%lx\naf\npdc\nprint ==== 0x%lx ====\n",a,a); inb++;
-    }
-  }
-  if(f)fclose(f); printf("batches=%d\n",batch); return 0;
-}
-CEOF
-          gcc -O2 -o genall genall.c
-          ./genall UE4.so
-          echo "total batches: $(ls batch_*.r2 | wc -l)"
-      - name: Run conversion batches
+      - name: Generate scripts
+        run: gcc -O2 -o genall scripts/genall.c && ./genall UE4.so && ls batch_*.r2 | wc -l
+      - name: Convert
         run: |
           START=${{ github.event.inputs.batch_start }}
           COUNT=${{ github.event.inputs.batch_count }}
-          END=$((START+COUNT))
           mkdir -p out
-          for i in $(seq $START $((END-1))); do
-            b=$(printf "batch_%04d.r2" $i)
-            [ -f "$b" ] || continue
+          for i in $(seq $START $((START+COUNT-1))); do
+            b=$(printf "batch_%04d.r2" $i); [ -f "$b" ] || continue
             r2 -q -e bin.relocs.apply=true -e scr.color=0 -i "$b" UE4.so > "out/$b.txt" 2>/dev/null
-            mk=$(grep -c '^====' "out/$b.txt" || echo 0)
-            echo "batch $i: $mk functions"
+            echo "batch $i: $(grep -c '^====' out/$b.txt) funcs"
           done
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: pdc-batches-${{ github.event.inputs.batch_start }}-${{ github.event.inputs.batch_count }}
+          name: pdc-${{ github.event.inputs.batch_start }}
           path: out/
           retention-days: 90
