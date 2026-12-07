@@ -1,35 +1,39 @@
-name: UE4 Ghidra Full Decompile
+name: UE4 Ghidra Range Decompile
 'on':
   workflow_dispatch:
+    inputs:
+      batch_start:
+        description: 'Function index start'
+        required: true
+        default: '0'
+      batch_count:
+        description: 'Function count'
+        required: true
+        default: '5000'
 jobs:
   decompile:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: Get UE4.so
         run: curl -sL -o UE4.so https://github.com/bobo20080711/ue4-pdc/releases/download/v1/UE4.so && ls -lh UE4.so
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
       - name: Download Ghidra
+        run: curl -sL -o g.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip && unzip -q g.zip && echo "GHIDRA=$PWD/ghidra_12.2_PUBLIC" >> $GITHUB_ENV
+      - name: Analyze and decompile range
         run: |
-          curl -sL -o ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
-          unzip -q ghidra.zip
-          echo "GHIDRA=$PWD/ghidra_12.2_PUBLIC" >> $GITHUB_ENV
-      - name: Import analyze and decompile all
-        run: |
-          mkdir -p ghidra_proj ghidra_scripts out
-          cp scripts/DecompileAll.java ghidra_scripts/
-          $GHIDRA/support/analyzeHeadless ghidra_proj UE4 \
-            -import UE4.so -scriptPath ghidra_scripts \
-            -postScript DecompileAll.java "out 2000" \
-            -deleteProject 2>&1 | tail -50
-          echo "CHUNKS: $(ls out/ | wc -l)"
+          mkdir -p proj scripts
+          cp scripts/DecompileRange.java scripts/
+          $GHIDRA/support/analyzeHeadless proj UE4 -import UE4.so -scriptPath scripts \
+            -postScript DecompileRange.java "${{ github.event.inputs.batch_start }} ${{ github.event.inputs.batch_count }} pdc_${{ github.event.inputs.batch_start }}.c" \
+            -deleteProject > run.log 2>&1
+          grep -E 'PROGRESS|DONE' run.log | tail -5
+          echo "FUNCS=$(grep -c '^====' pdc_${{ github.event.inputs.batch_start }}.c)"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: ghidra-full-pdc
-          path: out/
+          name: pdc-${{ github.event.inputs.batch_start }}
+          path: pdc_*.c
           retention-days: 90
